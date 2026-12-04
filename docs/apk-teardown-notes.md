@@ -1,25 +1,49 @@
-# TikTok APK teardown — notes worth investigating
+# TikTok 47.4.3 teardown — what this artifact is and isn't
 
-Status: **worth investigating** (noted 2026-12-03)
-Artifact: base APK of a split install, torn down 2026-10-18 (local `~/workspace/apk/`).
-Package `com.zhiliaoapp.musically`, TikTok **47.4.3**, versionCode **2024704030**.
-22,985 files, 15 dexes.
+Local artifact: `~/workspace/apk/` — `tiktok.apk` (154 MB), `apktool_out/` (1.8 GB),
+`decompiled/` (228 MB), `classes.dex` / `classes2.dex`. Teardown date: Oct 18, 2026.
 
-## Findings
+## Identity
 
-1. **Metasec Java bridge is present.** `smali_classes5/com/bytedance/mobsec/metasec`
-   holds the Java layer of the signing SDK — the full API surface that calls into
-   native: method signatures, what the app hands the signer and gets back. For the
-   pure-Zig signing work, this is the map of the Java/native boundary.
+- App: `com.zhiliaoapp.musically` — TikTok **47.4.3**, versionCode **2024704030**
+- 22,985 files in the APK, 15 dex files (`smali_classes2`–`smali_classes15`)
+- **Zero native libraries.** This is the base APK of a split install; the `.so` files
+  ship in split APKs that were never captured.
 
-2. **Live SDK at the Java layer.** `decompiled/sources/com/bytedance/android/livesdk`
-   and `com/bytedance/android/live` — the live client's Java code: room and chat
-   handling above the native layer. Relevant to the live-chat reader.
+## For the signing work: almost nothing here
 
-3. **`assets/builtin_network_config` is encoded, not plaintext.** The baked-in
-   network config ships as an obfuscated blob. Decoding it is an open item; it
-   likely holds the endpoint configuration the app ships with.
+The metasec package is present only as a stub — two files, both near-empty:
 
-4. **Negative finding — the native layer is not in this artifact.** Zero `.so`
-   files in the APK. The signing core ships in split APKs that were never pulled.
-   Only the Java bridge is here; do not dig in this teardown for native signing.
+- `apktool_out/smali_classes5/com/bytedance/mobsec/metasec/ov/MS.smali`
+- `apktool_out/smali_classes5/com/bytedance/mobsec/metasec/ov/MSB.smali`
+
+Both are bare subclasses of obfuscated parents, no methods, no signatures.
+30 other smali files mention metasec, but only as references — none of them
+holds the implementation either. (32 files mention it in total, including the
+two stubs.) Do not dig here for the signing core
+(X-Gorgon / X-Argus / metasec): neither the Java implementation nor the native
+layer is in this artifact. A future teardown needs the split APKs that carry
+`lib/` to be worth anything for signing.
+
+## For the live-chat reader: this is the useful part
+
+The live client exists at the Java layer, decompiled to readable sources:
+
+- `decompiled/sources/com/bytedance/android/livesdk/` (8.9 MB, 2,069 Java
+  files) — chatroom, feed, anchor certification, boost card, envelope,
+  game, battle, and more
+- `decompiled/sources/com/bytedance/android/live/` (4.6 MB) and `live_settings/`
+
+The Java-layer live client is the place to map how rooms, chat, and the
+websocket path are wired before the native layer gets involved.
+
+## Open investigation item
+
+- `apktool_out/assets/builtin_network_config` is an obfuscated/encoded blob,
+  not plaintext. Decoding it is a concrete task — it likely holds the endpoint
+  configuration the app ships with.
+
+## Bottom line
+
+Pin this note so nobody re-digs: base APK only, no natives, metasec is a stub,
+live SDK Java code is the one real asset in this teardown.
